@@ -5,18 +5,21 @@ Creator & Lead Developer: Sameer Abbas
 Architecture: Dual Biometric Face Recognition + Photo-Embedded QR Code Access Core
 """
 
-import os
-import sys
-import re
-import time
-import shutil
+import argparse
 import base64
-import socket
 import logging
+import os
+import re
+import secrets
+import shutil
+import socket
+import sys
 import threading
+import time
 import webbrowser
-from io import BytesIO
 from datetime import datetime
+from io import BytesIO
+from ipaddress import ip_address
 
 import cv2
 import numpy as np
@@ -134,6 +137,30 @@ def decode_base64_image(base64_str):
 # ==============================================================================
 # --- Web Routes & API Endpoints ---
 # ==============================================================================
+
+@app.before_request
+def require_phone_sign_in():
+    passcode = app.config.get("PHONE_PASSCODE")
+    if passcode is None:
+        return None
+
+    auth = request.authorization
+    if (
+        auth is None or auth.type != "basic" or auth.username != "haris"
+        or not secrets.compare_digest((auth.password or "").encode("utf-8"), passcode.encode("ascii"))
+    ):
+        return Response("Sign in to HARIS.", 401, {"WWW-Authenticate": 'Basic realm="HARIS phone access"'})
+
+    if request.method == "POST" and not request.is_json:
+        return jsonify({"success": False, "message": "Send requests as JSON."}), 415
+
+
+@app.after_request
+def prevent_phone_response_caching(response):
+    if app.config.get("PHONE_PASSCODE") is not None:
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 @app.route("/")
 def index():
@@ -529,18 +556,52 @@ def open_browser_delayed(url):
         pass
 
 
+def get_lan_addresses():
+    """Returns local IPv4 addresses to try from a phone on the same network."""
+    try:
+        entries = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET, socket.SOCK_STREAM)
+    except OSError:
+        return []
+
+    addresses = {ip_address(entry[4][0]) for entry in entries}
+    return sorted(
+        address for address in addresses
+        if address.is_private and not address.is_loopback and not address.is_link_local
+    )
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Start the HARIS web app.")
+    parser.add_argument("--phone", action="store_true", help="require a temporary password for phone access")
+    parser.add_argument("--cert", help="path to an HTTPS certificate trusted by the phone")
+    parser.add_argument("--key", help="path to the HTTPS certificate's private key")
+    args = parser.parse_args()
+    if bool(args.cert) != bool(args.key):
+        parser.error("--cert and --key must be used together")
+    if args.cert and not args.phone:
+        parser.error("--cert and --key require --phone")
+
+    ssl_context = (args.cert, args.key) if args.cert else None
+    scheme = "https" if ssl_context else "http"
+    if args.phone:
+        app.config["PHONE_PASSCODE"] = secrets.token_urlsafe(18)
+
     port = find_available_port(5000)
-    local_url = f"http://127.0.0.1:{port}"
+    local_url = f"{scheme}://127.0.0.1:{port}"
 
     print("\n" + "=" * 65)
     print("⚡ HARIS - High-Accuracy Recognition & Identity System")
     print("🌟 AI Biometric & Photo-Embedded QR Web Application")
-    print(f"🚀 Running locally on: {local_url}")
+    if not ssl_context:
+        print(f"🚀 Running locally on: {local_url}")
+    if args.phone:
+        for address in get_lan_addresses():
+            print(f"Phone on the same Wi-Fi: {scheme}://{address}:{port}")
+        print("Phone sign-in username: haris")
+        print(f"Phone sign-in password: {app.config['PHONE_PASSCODE']}")
     print("=" * 65 + "\n")
 
-    # Launch browser automatically
-    threading.Thread(target=open_browser_delayed, args=(local_url,), daemon=True).start()
+    if not ssl_context:
+        threading.Thread(target=open_browser_delayed, args=(local_url,), daemon=True).start()
 
-    # Run production Flask server
-    app.run(host="0.0.0.0", port=port, debug=False)
+    app.run(host="0.0.0.0", port=port, debug=False, ssl_context=ssl_context)

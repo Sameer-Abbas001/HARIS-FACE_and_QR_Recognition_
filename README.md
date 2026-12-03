@@ -41,6 +41,17 @@ python web_app.py
 python app-gui.py
 ```
 
+### Open HARIS on your phone
+
+1. Connect your phone and the computer running HARIS to the same trusted Wi-Fi network.
+2. Run `python web_app.py --phone` on the computer and keep it running. On Windows you can also double-click `run_local.bat` after installing Python and the dependencies. If Windows prompts for network access, allow it for private networks.
+3. Open the **Phone on the same Wi-Fi** address printed in the terminal in your phone browser. Sign in as `haris` with the password printed in the terminal. The password changes each time you start HARIS in phone mode. If the address is missing on Windows, run `ipconfig` and use the Wi-Fi adapter's IPv4 address and the port shown in the HARIS terminal.
+4. In **Scan**, choose **Take selfie**, **Photograph QR**, or **Choose photo**, then tap **Scan photo**. In **Enroll**, take a selfie or choose a portrait and tap **Enroll user**. The **Directory** gives you access to existing profiles and badge downloads.
+
+The phone's photo picker works with the local HTTP address. HTTP leaves the password and photos unencrypted in transit, so use it only on a trusted private network. The page loads frontend libraries from the internet, so the phone also needs internet access.
+
+For live camera preview and encrypted traffic, run `python web_app.py --phone --cert path/to/cert.pem --key path/to/key.pem`. The certificate must cover the address you open and be trusted by your phone. Open the HTTPS address and allow browser camera access.
+
 ---
 
 ## ☁️ AWS EC2 Direct Cloud Deployment
